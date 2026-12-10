@@ -4324,6 +4324,53 @@ class AppendAtomicTests(unittest.TestCase):
                     self.assertEqual(doc, original)
                     self.assertEqual(raised.exception.op.operation, failure)
 
+    def test_atomic_failure_restores_nested_containers_in_place(self):
+        # The rollback undoes the append in the container it changed, so
+        # references to nested arrays and objects stay valid
+        doc = {'messages': [{'text': 'Hello'}], 'count': 1}
+        messages = doc['messages']
+        message = messages[0]
+        patch = jsonpatch.JsonPatchWithAppend([
+            {'op': 'append', 'path': '/messages/0/text', 'value': '!'},
+            {'op': 'test', 'path': '/count', 'value': 2},
+        ])
+        with self.assertRaises(jsonpatch.JsonPatchTestFailed):
+            patch.apply(doc, in_place=True, atomic=True)
+        self.assertEqual(doc, {'messages': [{'text': 'Hello'}], 'count': 1})
+        self.assertIs(doc['messages'], messages)
+        self.assertIs(messages[0], message)
+        self.assertEqual(message, {'text': 'Hello'})
+
+    def test_atomic_apply_does_not_copy_the_document(self):
+        doc = {'message': 'Hello'}
+        patch = jsonpatch.JsonPatchWithAppend([
+            {'op': 'append', 'path': '/message', 'value': '!'},
+        ])
+        with mock.patch.object(jsonpatch.copy, 'deepcopy', side_effect=AssertionError):
+            self.assertIs(patch.apply(doc, in_place=True, atomic=True), doc)
+        self.assertEqual(doc, {'message': 'Hello!'})
+
+    def test_atomic_subclass_with_own_apply_copies_the_document(self):
+        # Its changes don't go through the journal, so they are undone by
+        # restoring a copy
+        class LoudAppend(jsonpatch.AppendOperation):
+            def _apply(self, obj, journal):
+                obj['log'] = 'appended'
+                return super()._apply(obj, journal)
+
+        class LoudPatch(jsonpatch.JsonPatchWithAppend):
+            operations = dict(jsonpatch.JsonPatchWithAppend.operations,
+                              append=LoudAppend)
+
+        doc = {'message': 'Hello'}
+        patch = LoudPatch([
+            {'op': 'append', 'path': '/message', 'value': '!'},
+            {'op': 'test', 'path': '/message', 'value': 'wrong'},
+        ])
+        with self.assertRaises(jsonpatch.JsonPatchTestFailed):
+            patch.apply(doc, in_place=True, atomic=True)
+        self.assertEqual(doc, {'message': 'Hello'})
+
     def test_non_atomic_failure_keeps_previous_changes(self):
         doc = {'message': 'Hello'}
         patch = jsonpatch.JsonPatchWithAppend([
