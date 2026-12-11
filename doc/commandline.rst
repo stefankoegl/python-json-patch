@@ -76,7 +76,14 @@ Example
 ``jsonpatch``
 -------------
 
-The program ``jsonpatch`` is used to apply JSON patches on JSON files. ::
+The program ``jsonpatch`` applies a JSON patch to a JSON document.
+
+Use ``-`` for ``ORIGINAL`` to read the document from standard input, and
+supply a patch filename in that case. If ``ORIGINAL`` is a file, omit
+``PATCH`` or pass ``-`` to read the patch from standard input.
+``--in-place`` requires ``ORIGINAL`` to be a file.
+
+::
 
     usage: jsonpatch [-h] [--indent INDENT] [-b] [-i] [-v] [-u] ORIGINAL [PATCH]
 
