@@ -562,5 +562,5 @@ Automatic suffix detection applies to object members, including objects
 nested in arrays. Root strings and scalar array elements retain the standard
 diff behavior. ``optimization=False`` disables moves but retains suffix
 detection. ``generate_test_ops=True`` also tests the original string before
-appending. As with custom operations, ``in_place=True, atomic=True`` uses
-the existing copy-based rollback fallback.
+appending. With ``in_place=True, atomic=True``, appends are undone like the
+standard operations, without copying the document.

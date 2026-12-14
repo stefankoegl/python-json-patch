@@ -870,7 +870,7 @@ def _restore(obj, saved):
 
 _JOURNALED_OPERATIONS = (
     RemoveOperation, AddOperation, ReplaceOperation, MoveOperation,
-    TestOperation, CopyOperation,
+    TestOperation, CopyOperation, AppendOperation,
 )
 
 
