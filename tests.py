@@ -1751,6 +1751,25 @@ class GenerateTestOpsTests(unittest.TestCase):
                     sum(op['op'] == 'test' for op in tested),
                     sum(op['op'] in ('remove', 'replace') for op in plain))
 
+    def test_nan_values(self):
+        # NaN is not equal to itself under Python ==, but make_patch treats two
+        # NaNs as equal (via json.dumps). test must agree, or generate_test_ops
+        # patches that touch a NaN field fail when applied.
+        nan = float('nan')
+        for src, dst in (
+            ({'a': nan}, {'a': 1}),
+            ({'a': [nan, 2]}, {'a': [3, 2]}),
+            ({'a': {'b': nan}}, {'a': {'b': 0.0}}),
+        ):
+            with self.subTest(src=src, dst=dst):
+                self.make_patch(src, dst)
+        self.assertEqual(jsonpatch.make_patch({'a': nan}, {'a': nan}).patch, [])
+        jsonpatch.apply_patch(
+            {'a': nan}, [{'op': 'test', 'path': '/a', 'value': nan}])
+        with self.assertRaises(jsonpatch.JsonPatchTestFailed):
+            jsonpatch.apply_patch(
+                {'a': nan}, [{'op': 'test', 'path': '/a', 'value': 0.0}])
+
     def test_fails_on_changed_values(self):
         patch = jsonpatch.make_patch({'a': 1, 'b': [1, 2]}, {'b': [1]},
                                      generate_test_ops=True)
