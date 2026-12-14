@@ -1662,6 +1662,11 @@ def _json_equal(first, second):
             not isinstance(second, (str, bytes)):
         return len(first) == len(second) and all(
             _json_equal(*items) for items in zip(first, second))
+    # Python's NaN is not equal to itself, but json.dumps writes both as NaN
+    # and make_patch treats them as equal; test must match that.
+    if isinstance(first, float) and isinstance(second, float) and \
+            first != first and second != second:
+        return True
     return first == second
 
 
