@@ -606,7 +606,7 @@ class AddOperation(PatchOperation):
 
         # Insert a copy so the document does not share mutable values with
         # the patch; otherwise later operations would modify the patch itself.
-        value = copy.deepcopy(value)
+        value = _json_copy(value)
         if journal is _NO_JOURNAL:
             # subclasses may override _add without the journal parameter
             return self._add(obj, value)
@@ -647,7 +647,7 @@ class ReplaceOperation(PatchOperation):
                 "The operation does not contain a 'value' member", op=self)
 
         # copied for the same reason as in AddOperation._apply
-        value = copy.deepcopy(value)
+        value = _json_copy(value)
 
         subobj, part = self.pointer.to_last(obj)
 
@@ -789,7 +789,7 @@ class CopyOperation(PatchOperation):
 
         subobj, part = _to_existing_last(from_ptr, obj)
         try:
-            value = copy.deepcopy(subobj if part is None else subobj[part])
+            value = _json_copy(subobj if part is None else subobj[part])
         except (KeyError, IndexError) as ex:
             raise JsonPatchPathNotFound(str(ex), op=self)
 
