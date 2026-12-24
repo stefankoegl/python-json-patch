@@ -1128,7 +1128,7 @@ class JsonPatch:
         """
 
         if not in_place:
-            obj = copy.deepcopy(obj)
+            obj = _json_copy(obj)
             atomic = False
 
         ops = self._ops
@@ -1670,13 +1670,17 @@ def _json_equal(first, second):
     return first == second
 
 
+# The scalar types that copy.deepcopy returns as they are, without the memo
+_JSON_SCALARS = frozenset((str, int, float, bool, type(None)))
+
+
 def _json_copy(value, memo=None):
     """ Copies a JSON value like copy.deepcopy, but without the generic
     dispatch for dicts, lists and scalars, which dominate patch creation.
 
     Values that are not plain JSON containers keep the copy.deepcopy
     behaviour, and shared references are preserved through memo. """
-    if value is None or type(value) in (str, int, float, bool):
+    if type(value) in _JSON_SCALARS:
         return value
     if memo is None:
         memo = {}
@@ -1692,11 +1696,14 @@ def _json_copy(value, memo=None):
         for key, item in value.items():
             # copy.deepcopy copies the keys too, through the same memo, so
             # that a key and a value that are the same object stay shared
-            copied[_json_copy(key, memo)] = _json_copy(item, memo)
+            # (scalars are returned as they are, without the call)
+            copied[key if type(key) is str else _json_copy(key, memo)] = \
+                item if type(item) in _JSON_SCALARS else _json_copy(item, memo)
         return copied
     if value_type is list:
         copied = memo[value_id] = []
-        copied.extend(_json_copy(item, memo) for item in value)
+        copied.extend([item if type(item) in _JSON_SCALARS else
+                       _json_copy(item, memo) for item in value])
         return copied
     return copy.deepcopy(value, memo)
 
