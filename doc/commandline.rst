@@ -16,7 +16,8 @@ like ``diff``, and with 0 if they are equal.
 ------------
 
 The program ``jsondiff`` can be used to create a JSON patch by comparing two
-JSON files ::
+JSON files. Use ``-`` for one of the files to read it from standard input;
+only one of them can be standard input. ::
 
     usage: jsondiff [-h] [--indent INDENT] [-u] [-t] [-v] FILE1 FILE2
 
