@@ -65,6 +65,11 @@ def diff_files():
     """ Diffs two JSON files and prints a patch """
     args = jsondiff_parser.parse_args()
     with _input_files(args.FILE1, args.FILE2):
+        if args.FILE1 is args.FILE2:
+            # Both are standard input ('-'), which the first load would
+            # consume, leaving the second one empty
+            raise ValueError(
+                'only one of FILE1 and FILE2 can be standard input')
         doc1 = _load(args.FILE1)
         doc2 = _load(args.FILE2)
     patch = jsonpatch.make_patch(doc1, doc2, generate_test_ops=args.test_ops)
@@ -122,6 +127,12 @@ def patch_files():
     with _input_files(args.ORIGINAL, args.PATCH):
         if args.in_place and args.ORIGINAL is sys.stdin:
             raise ValueError('--in-place requires ORIGINAL to be a file')
+        if args.ORIGINAL is args.PATCH:
+            # Both are standard input ('-' for ORIGINAL and '-' or no
+            # PATCH), which loading the document would consume, leaving
+            # the patch empty
+            raise ValueError(
+                'only one of ORIGINAL and PATCH can be standard input')
         doc = _load(args.ORIGINAL)
         patch = _load(args.PATCH, jsonpatch.JsonPatch.from_string)
     result = patch.apply(doc)
