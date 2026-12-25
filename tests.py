@@ -3671,6 +3671,16 @@ class CommandLineTests(ScriptRunner, unittest.TestCase):
                 self.assertEqual(res.returncode, 0, res.stderr)
                 self.assertEqual(res.stdout, '')
 
+    def test_jsondiff_rejects_standard_input_for_both_files(self):
+        for stdin in ('{"a": 1}', 'invalid JSON'):
+            with self.subTest(stdin=stdin):
+                res = self.run_script('jsondiff', '-', '-', stdin=stdin)
+                self.assertEqual((res.returncode, res.stdout), (2, ''), res.stderr)
+                self.assertEqual(
+                    res.stderr,
+                    'jsondiff: error: only one of FILE1 and FILE2 can be '
+                    'standard input\n')
+
     def test_jsonpatch_utf8_bom_files(self):
         doc = os.path.join(self.dir, 'doc.json')
         patch = os.path.join(self.dir, 'patch.json')
@@ -3768,6 +3778,20 @@ class CommandLineTests(ScriptRunner, unittest.TestCase):
                 self.assertEqual((res.returncode, res.stdout), (2, ''), res.stderr)
                 self.assertEqual(res.stderr, 'jsonpatch: error: --in-place requires ORIGINAL to be a file\n')
                 self.assertEqual(os.listdir(self.dir), ['patch.json'])
+
+    def test_jsonpatch_rejects_standard_input_for_both_inputs(self):
+        # '-' for ORIGINAL with '-' or no PATCH: loading the document
+        # would consume standard input, leaving the patch empty
+        for args in (('-', '-'), ('-',)):
+            for stdin in ('{"a": 1}', 'invalid JSON'):
+                with self.subTest(args=args, stdin=stdin):
+                    res = self.run_script('jsonpatch', *args, stdin=stdin)
+                    self.assertEqual((res.returncode, res.stdout), (2, ''),
+                                     res.stderr)
+                    self.assertEqual(
+                        res.stderr,
+                        'jsonpatch: error: only one of ORIGINAL and PATCH '
+                        'can be standard input\n')
 
     def test_jsonpatch_in_place_utf8_without_utf8_mode(self):
         for atomic in (True, False):
