@@ -709,10 +709,21 @@ class MoveOperation(PatchOperation):
 
             # the value has been detached from its old location, so no copy
             # needed
-            obj = AddOperation({
-                'op': 'add',
-                'path': self.location,
-            }, pointer_cls=self.pointer_cls)._add(obj, value, journal)
+            try:
+                obj = AddOperation({
+                    'op': 'add',
+                    'path': self.location,
+                }, pointer_cls=self.pointer_cls)._add(obj, value, journal)
+            except (JsonPatchException, JsonPointerException, IndexError):
+                # nothing was added (IndexError: a full bounded deque), so
+                # put the value back, unless the journal of an atomic patch
+                # does so
+                if journal is _NO_JOURNAL:
+                    if isinstance(subobj, MutableSequence):
+                        subobj.insert(part, value)
+                    elif isinstance(subobj, MutableMapping):
+                        subobj[part] = value
+                raise
         except JsonPatchException as ex:
             # report the failure against this operation rather than the
             # internal, synthetic remove / add operations
