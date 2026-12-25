@@ -1482,6 +1482,58 @@ class OptimizationTests(unittest.TestCase):
                          '[{"op": "move", "from": "/0", "path": "/2"}]')
         self.assertEqual(patch.apply(src), dst)
 
+    def test_diff_deque_without_slicing(self):
+        """ MutableSequences that do not support slicing (such as deque)
+        can be diffed when growing, shrinking, or replacing items """
+        cases = [
+            (collections.deque([1]), collections.deque([1, 2, 3])),
+            (collections.deque([1, 2, 3]), collections.deque([1])),
+            (collections.deque([1, 2]), collections.deque([1, 3])),
+            ({'d': collections.deque([1, 2, 3])},
+             {'d': collections.deque([3, 1])}),
+        ]
+        for src, dst in cases:
+            for generate_test_ops in (False, True):
+                with self.subTest(src=src, dst=dst,
+                                  generate_test_ops=generate_test_ops):
+                    patch = jsonpatch.make_patch(
+                        src, dst, generate_test_ops=generate_test_ops)
+                    self.assertEqual(patch.apply(src), dst)
+
+    def test_diff_replacing_non_json_containers_with_other_types(self):
+        """ Replacing a non-dict MutableMapping or non-list MutableSequence
+        with a value of another type does not fail JSON serialization """
+        cases = [
+            ({'a': collections.UserDict({'x': 1})}, {'a': 5}),
+            ({'a': 5}, {'a': collections.UserDict({'x': 1})}),
+            ({'a': collections.UserList([1, 2])}, {'a': None}),
+            ({'a': collections.deque([1, 2])}, {'a': {'x': 1}}),
+            ({'a': collections.ChainMap({'x': 1}, {'y': 2})}, {'a': 5}),
+            ({'a': {'inner': collections.deque([1, 2])}}, {'a': 5}),
+            ({'a': (collections.deque([1, 2]),)},
+             {'a': (collections.deque([1, 3]),)}),
+            ({'a': collections.UserDict({1: 'x', 'b': 'y'})}, {'a': 5}),
+            ([collections.UserDict({'x': 1})], [5]),
+            ([collections.UserList([1])], [collections.UserDict({'x': 1})]),
+            ([collections.deque([1, 2])], [{'x': 1}]),
+        ]
+        for src, dst in cases:
+            with self.subTest(src=src, dst=dst):
+                patch = jsonpatch.make_patch(src, dst)
+                self.assertEqual(patch.apply(src), dst)
+
+        # Equal sequence contents across deque and tuple produce no operations,
+        # matching list vs tuple behavior
+        self.assertEqual(
+            list(jsonpatch.make_patch(
+                {'a': collections.deque([1, 2])}, {'a': (1, 2)})),
+            [],
+        )
+
+        # Truly unserializable non-container values still raise TypeError
+        with self.assertRaises(TypeError):
+            jsonpatch.make_patch({'a': object()}, {'a': 1})
+
     def test_dict_keys_are_copied_with_the_values(self):
         """ The patch keeps its own copy of the keys, and a key that is also
         a value stays the same object in it """
