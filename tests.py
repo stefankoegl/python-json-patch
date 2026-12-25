@@ -4022,6 +4022,51 @@ class CommandLineTests(ScriptRunner, unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.dir)),
                          ['doc.json', 'doc.json.orig', 'patch.json'])
 
+    def link_to_document(self):
+        """ Creates a document, and a relative link to it in another
+        directory """
+        os.mkdir(os.path.join(self.dir, 'target'))
+        doc = self.write(os.path.join('target', 'doc.json'), {'a': 1})
+        link = os.path.join(self.dir, 'link.json')
+        try:
+            os.symlink(os.path.join('target', 'doc.json'), link)
+        except OSError as ex:
+            # e.g. Windows without the privilege to create them
+            self.skipTest('cannot create symbolic links: {0}'.format(ex))
+        return doc, link
+
+    def test_jsonpatch_in_place_follows_symbolic_link(self):
+        # the document is modified, rather than the link replaced by a file
+        doc, link = self.link_to_document()
+        patch = self.write('patch.json', [{'op': 'replace', 'path': '/a', 'value': 2}])
+        res = self.run_script('jsonpatch', '-i', '-b', link, patch)
+
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertTrue(os.path.islink(link))
+        self.assertEqual(self.read(doc), {'a': 2})
+        self.assertEqual(self.read(doc + '.orig'), {'a': 1})
+        self.assertEqual(sorted(os.listdir(self.dir)),
+                         ['link.json', 'patch.json', 'target'])
+        self.assertEqual(sorted(os.listdir(os.path.dirname(doc))),
+                         ['doc.json', 'doc.json.orig'])
+
+    def test_jsonpatch_in_place_follows_symbolic_link_without_temporary_file(self):
+        # the fallback must not move the link to the backup either
+        doc, link = self.link_to_document()
+        patch = self.write('patch.json', [{'op': 'replace', 'path': '/a', 'value': 2}])
+        parser = jsonpatch_cli.jsonpatch_parser
+        args = parser.parse_args(['-i', '-b', link, patch])
+        self.addCleanup(args.ORIGINAL.close)
+        self.addCleanup(args.PATCH.close)
+
+        with mock.patch.object(parser, 'parse_args', return_value=args), \
+                mock.patch('tempfile.mkstemp', side_effect=OSError('read-only')):
+            jsonpatch_cli.patch_files()
+
+        self.assertTrue(os.path.islink(link))
+        self.assertEqual(self.read(doc), {'a': 2})
+        self.assertEqual(self.read(doc + '.orig'), {'a': 1})
+
     def test_jsonpatch_in_place_failing_patch(self):
         # the patch is applied before the file is replaced, so it is kept
         doc = self.write('doc.json', {'a': 1})

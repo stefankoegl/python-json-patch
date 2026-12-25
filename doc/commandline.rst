@@ -81,7 +81,9 @@ The program ``jsonpatch`` applies a JSON patch to a JSON document.
 Use ``-`` for ``ORIGINAL`` to read the document from standard input, and
 supply a patch filename in that case. If ``ORIGINAL`` is a file, omit
 ``PATCH`` or pass ``-`` to read the patch from standard input.
-``--in-place`` requires ``ORIGINAL`` to be a file.
+``--in-place`` requires ``ORIGINAL`` to be a file. If it is a symbolic link,
+the file it points to is modified, and ``--backup`` creates the backup next to
+that file.
 
 ::
 
