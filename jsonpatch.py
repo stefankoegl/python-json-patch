@@ -1533,6 +1533,38 @@ class DiffBuilder:
 
         return runs
 
+    def _dumps_value(self, value):
+        try:
+            return self.dumps(value)
+        except TypeError:
+            normalized = self._normalize_for_dumps(value)
+            if normalized is value:
+                raise
+            return self.dumps(normalized)
+
+    def _normalize_for_dumps(self, value):
+        """ Normalizes only containers that self.dumps cannot serialize,
+        preserving custom serializer handling of supported nested values """
+        if isinstance(value, MutableMapping):
+            return {
+                key: self._normalize_child(item)
+                for key, item in value.items()
+            }
+        if isinstance(value, MutableSequence):
+            return [self._normalize_child(item) for item in value]
+        if isinstance(value, tuple):
+            return tuple(self._normalize_child(item) for item in value)
+        return value
+
+    def _normalize_child(self, value):
+        if not isinstance(value, (MutableMapping, MutableSequence, tuple)):
+            return value
+        try:
+            self.dumps(value)
+        except TypeError:
+            return self._normalize_for_dumps(value)
+        return value
+
     def _compare_lists(self, path, src, dst):
         # The list has become dst[:j1] + src[i1:] when a run is compared, so
         # src[i1] is at index j1
@@ -1551,15 +1583,15 @@ class DiffBuilder:
                 # To ensure we catch changes to JSON, we can't rely on a
                 # simple old == new, because it would not recognize the
                 # difference between 1 and True, among other things.
-                elif self.dumps(old) == self.dumps(new):
+                elif self._dumps_value(old) == self._dumps_value(new):
                     continue
 
                 else:
                     self._item_removed(path, key, old)
                     self._item_added(path, key, new)
 
-            for old in src[i1 + paired:i2]:
-                self._item_removed(path, j1 + paired, old)
+            for i in range(i1 + paired, i2):
+                self._item_removed(path, j1 + paired, src[i])
 
             for key in range(j1 + paired, j2):
                 self._item_added(path, key, dst[key])
@@ -1580,7 +1612,7 @@ class DiffBuilder:
         # and ignore those that don't. The performance of this could be
         # improved by doing more direct type checks, but we'd need to be
         # careful to accept type changes that don't matter when JSONified.
-        elif self.dumps(src) == self.dumps(dst):
+        elif self._dumps_value(src) == self._dumps_value(dst):
             return
 
         else:
