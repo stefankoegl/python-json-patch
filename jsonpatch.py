@@ -306,6 +306,9 @@ class _NullJournal:
 
     @staticmethod
     def delitem(container, key):
+        # A Counter silently ignores deletion of a missing key.
+        if isinstance(container, Mapping) and key not in container:
+            raise KeyError(key)
         del container[key]
 
     @staticmethod
@@ -686,7 +689,7 @@ class MoveOperation(PatchOperation):
         if self.pointer != from_ptr and self.pointer.contains(from_ptr):
             raise JsonPatchConflict('Cannot move values into their own children', op=self)
 
-        subobj, part = _to_existing_last(from_ptr, obj)
+        subobj, part = _to_existing_last(from_ptr, obj, self)
 
         # Moving the whole document onto itself is a no-op
         if part is None:
@@ -787,7 +790,7 @@ class CopyOperation(PatchOperation):
     def _apply(self, obj, journal):
         from_ptr = self._from_pointer()
 
-        subobj, part = _to_existing_last(from_ptr, obj)
+        subobj, part = _to_existing_last(from_ptr, obj, self)
         try:
             value = copy.deepcopy(subobj if part is None else subobj[part])
         except (KeyError, IndexError) as ex:
@@ -1860,13 +1863,17 @@ def _without_item(parts, location):
     return parts
 
 
-def _to_existing_last(pointer, doc):
+def _to_existing_last(pointer, doc, op):
     """Resolve pointer like JsonPointer.to_last, for a location that has to
     exist.
 
     The '-' of an array refers to the nonexistent element after its last one.
     """
     subobj, part = pointer.to_last(doc)
+
+    # Some mappings return a default value for a missing member.
+    if part is not None and isinstance(subobj, Mapping) and part not in subobj:
+        raise JsonPatchPathNotFound(str(KeyError(part)), op=op)
 
     if part == '-' and isinstance(subobj, Sequence):
         raise JsonPointerException("invalid array index '{0}'".format(part))
