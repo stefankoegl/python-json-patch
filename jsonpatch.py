@@ -297,6 +297,13 @@ def path_join(parts, pointer_cls=JsonPointer):
     return from_parts(parts).path
 
 
+def _check_member(container, key):
+    # A defaultdict can create a missing member on read, and a Counter
+    # silently returns zero on read and ignores deletion.
+    if isinstance(container, Mapping) and key not in container:
+        raise KeyError(key)
+
+
 class _NullJournal:
     """Performs the changes of patch operations without recording them."""
 
@@ -306,9 +313,7 @@ class _NullJournal:
 
     @staticmethod
     def delitem(container, key):
-        # A Counter silently ignores deletion of a missing key.
-        if isinstance(container, Mapping) and key not in container:
-            raise KeyError(key)
+        _check_member(container, key)
         del container[key]
 
     @staticmethod
@@ -360,9 +365,7 @@ class _Journal:
             self._undo.append((_undo_setitem, container, key, old))
 
     def delitem(self, container, key):
-        # reading a missing member can create it, e.g. in a defaultdict
-        if isinstance(container, Mapping) and key not in container:
-            raise KeyError(key)
+        _check_member(container, key)
         old = container[key]
         if isinstance(container, MutableSequence):
             del container[key]
@@ -689,13 +692,14 @@ class MoveOperation(PatchOperation):
         if self.pointer != from_ptr and self.pointer.contains(from_ptr):
             raise JsonPatchConflict('Cannot move values into their own children', op=self)
 
-        subobj, part = _to_existing_last(from_ptr, obj, self)
+        subobj, part = _to_existing_last(from_ptr, obj)
 
         # Moving the whole document onto itself is a no-op
         if part is None:
             return obj
 
         try:
+            _check_member(subobj, part)
             value = subobj[part]
         except (KeyError, IndexError) as ex:
             raise JsonPatchPathNotFound(str(ex), op=self)
@@ -790,8 +794,10 @@ class CopyOperation(PatchOperation):
     def _apply(self, obj, journal):
         from_ptr = self._from_pointer()
 
-        subobj, part = _to_existing_last(from_ptr, obj, self)
+        subobj, part = _to_existing_last(from_ptr, obj)
         try:
+            if part is not None:
+                _check_member(subobj, part)
             value = copy.deepcopy(subobj if part is None else subobj[part])
         except (KeyError, IndexError) as ex:
             raise JsonPatchPathNotFound(str(ex), op=self)
@@ -1863,17 +1869,13 @@ def _without_item(parts, location):
     return parts
 
 
-def _to_existing_last(pointer, doc, op):
+def _to_existing_last(pointer, doc):
     """Resolve pointer like JsonPointer.to_last, for a location that has to
     exist.
 
     The '-' of an array refers to the nonexistent element after its last one.
     """
     subobj, part = pointer.to_last(doc)
-
-    # Some mappings return a default value for a missing member.
-    if part is not None and isinstance(subobj, Mapping) and part not in subobj:
-        raise JsonPatchPathNotFound(str(KeyError(part)), op=op)
 
     if part == '-' and isinstance(subobj, Sequence):
         raise JsonPointerException("invalid array index '{0}'".format(part))
