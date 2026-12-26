@@ -297,6 +297,13 @@ def path_join(parts, pointer_cls=JsonPointer):
     return from_parts(parts).path
 
 
+def _check_member(container, key):
+    # A defaultdict can create a missing member on read, and a Counter
+    # silently returns zero on read and ignores deletion.
+    if isinstance(container, Mapping) and key not in container:
+        raise KeyError(key)
+
+
 class _NullJournal:
     """Performs the changes of patch operations without recording them."""
 
@@ -306,6 +313,7 @@ class _NullJournal:
 
     @staticmethod
     def delitem(container, key):
+        _check_member(container, key)
         del container[key]
 
     @staticmethod
@@ -357,9 +365,7 @@ class _Journal:
             self._undo.append((_undo_setitem, container, key, old))
 
     def delitem(self, container, key):
-        # reading a missing member can create it, e.g. in a defaultdict
-        if isinstance(container, Mapping) and key not in container:
-            raise KeyError(key)
+        _check_member(container, key)
         old = container[key]
         if isinstance(container, MutableSequence):
             del container[key]
@@ -693,6 +699,7 @@ class MoveOperation(PatchOperation):
             return obj
 
         try:
+            _check_member(subobj, part)
             value = subobj[part]
         except (KeyError, IndexError) as ex:
             raise JsonPatchPathNotFound(str(ex), op=self)
@@ -789,6 +796,8 @@ class CopyOperation(PatchOperation):
 
         subobj, part = _to_existing_last(from_ptr, obj)
         try:
+            if part is not None:
+                _check_member(subobj, part)
             value = copy.deepcopy(subobj if part is None else subobj[part])
         except (KeyError, IndexError) as ex:
             raise JsonPatchPathNotFound(str(ex), op=self)

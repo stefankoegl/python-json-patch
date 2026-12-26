@@ -4083,6 +4083,18 @@ class PathNotFoundTests(unittest.TestCase):
         self.assertNotFound({'a': []},
                             {'op': 'copy', 'from': '/a/0', 'path': '/c'})
 
+    def test_missing_counter_member(self):
+        # A Counter returns zero for a missing member and silently ignores
+        # its deletion. Neither means the member exists in the document.
+        for operation in [
+                {'op': 'remove', 'path': '/counts/b'},
+                {'op': 'copy', 'from': '/counts/b', 'path': '/out'},
+                {'op': 'move', 'from': '/counts/b', 'path': '/out'},
+                {'op': 'move', 'from': '/counts/b', 'path': '/counts/b'}]:
+            with self.subTest(operation=operation):
+                self.assertNotFound({'counts': collections.Counter(a=0)},
+                                    operation)
+
     def test_other_conflicts(self):
         self.assertOtherConflict({}, {'op': 'remove', 'path': ''})
         self.assertOtherConflict({'a': []},
