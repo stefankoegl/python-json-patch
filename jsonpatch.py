@@ -1537,10 +1537,33 @@ class DiffBuilder:
         try:
             return self.dumps(value)
         except TypeError:
-            normalized = _to_json_containers(value)
+            normalized = self._normalize_for_dumps(value)
             if normalized is value:
                 raise
             return self.dumps(normalized)
+
+    def _normalize_for_dumps(self, value):
+        """ Normalizes only containers that self.dumps cannot serialize,
+        preserving custom serializer handling of supported nested values """
+        if isinstance(value, MutableMapping):
+            return {
+                key: self._normalize_child(item)
+                for key, item in value.items()
+            }
+        if isinstance(value, MutableSequence):
+            return [self._normalize_child(item) for item in value]
+        if isinstance(value, tuple):
+            return tuple(self._normalize_child(item) for item in value)
+        return value
+
+    def _normalize_child(self, value):
+        if not isinstance(value, (MutableMapping, MutableSequence, tuple)):
+            return value
+        try:
+            self.dumps(value)
+        except TypeError:
+            return self._normalize_for_dumps(value)
+        return value
 
     def _compare_lists(self, path, src, dst):
         # The list has become dst[:j1] + src[i1:] when a run is compared, so
@@ -1708,20 +1731,6 @@ def _json_copy(value, memo=None):
         copied.extend(_json_copy(item, memo) for item in value)
         return copied
     return copy.deepcopy(value, memo)
-
-
-def _to_json_containers(value):
-    """ Converts non-dict MutableMappings and non-list MutableSequences
-    into plain dicts and lists so that json.dumps can serialize them. """
-    if value is None or isinstance(value, (str, int, float)):
-        return value
-    if isinstance(value, MutableMapping):
-        return {key: _to_json_containers(item) for key, item in value.items()}
-    if isinstance(value, MutableSequence):
-        return [_to_json_containers(item) for item in value]
-    if isinstance(value, tuple):
-        return tuple(_to_json_containers(item) for item in value)
-    return value
 
 
 def _sorted_members(value):

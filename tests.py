@@ -1534,6 +1534,43 @@ class OptimizationTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             jsonpatch.make_patch({'a': object()}, {'a': 1})
 
+    def test_diff_custom_dumps_preserved_when_normalizing_containers(self):
+        """ Normalizing unsupported containers preserves a custom dumps
+        function's handling of supported nested containers """
+        def custom_dumps(obj):
+            def default(value):
+                if isinstance(value, collections.UserDict):
+                    return {'__userdict__': True, **value}
+                raise TypeError(
+                    'Object of type %s is not JSON serializable'
+                    % type(value).__name__)
+            return json.dumps(obj, default=default)
+
+        diff_cases = [
+            ((collections.UserDict({'x': 1}), collections.deque([2])),
+             ({'x': 1}, [2])),
+            ({'a': (collections.UserDict({'x': 1}), collections.deque([2]))},
+             {'a': ({'x': 1}, [2])}),
+            ({'a': ({'u': collections.UserDict({'x': 1}),
+                     'd': collections.deque([2])},)},
+             {'a': ({'u': {'x': 1}, 'd': [2]},)}),
+            ({'a': collections.deque([collections.UserDict({'x': 1})])},
+             {'a': ({'x': 1},)}),
+        ]
+        for src, dst in diff_cases:
+            with self.subTest(src=src, dst=dst):
+                patch = jsonpatch.JsonPatch.from_diff(
+                    src, dst, dumps=custom_dumps)
+                self.assertTrue(patch.patch)
+                self.assertEqual(patch.apply(src), dst)
+
+        equal_patch = jsonpatch.JsonPatch.from_diff(
+            (collections.UserDict({'x': 1}), collections.deque([2])),
+            (collections.UserDict({'x': 1}), [2]),
+            dumps=custom_dumps,
+        )
+        self.assertEqual(list(equal_patch), [])
+
     def test_dict_keys_are_copied_with_the_values(self):
         """ The patch keeps its own copy of the keys, and a key that is also
         a value stays the same object in it """
