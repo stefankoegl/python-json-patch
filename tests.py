@@ -3404,25 +3404,28 @@ class AtomicApplyTests(unittest.TestCase):
 class ScriptRunner:
     """ Runs the command line programs of this checkout """
 
-    def run_python(self, code, *args, stdin='', utf8=True, cwd=None):
+    def run_python(self, code, *args, stdin='', utf8=True, cwd=None,
+                   stdio_encoding='utf-8'):
         here = os.path.dirname(os.path.abspath(__file__))
         # the scripts have to import this jsonpatch, not an installed one
         pythonpath = [here] + [p for p in [os.environ.get('PYTHONPATH')] if p]
         env = dict(os.environ, PYTHONPATH=os.pathsep.join(pythonpath),
                    PYTHONUTF8='1')
         if not utf8:
-            # Exercise locale-dependent file I/O while keeping pipes in UTF-8.
-            env.update(PYTHONUTF8='0', PYTHONIOENCODING='utf-8',
+            # Exercise locale-dependent file I/O; pipes use stdio_encoding.
+            env.update(PYTHONUTF8='0', PYTHONIOENCODING=stdio_encoding,
                        LC_ALL='C', PYTHONCOERCECLOCALE='0')
         return subprocess.run(
             [sys.executable, '-c', code] + list(args),
             input=stdin, capture_output=True, encoding='utf-8', env=env,
             cwd=cwd)
 
-    def run_script(self, script, *args, stdin='', utf8=True, cwd=None):
+    def run_script(self, script, *args, stdin='', utf8=True, cwd=None,
+                   stdio_encoding='utf-8'):
         return self.run_python(
             'import jsonpatch_cli; jsonpatch_cli.{0}_main()'.format(script),
-            *args, stdin=stdin, utf8=utf8, cwd=cwd)
+            *args, stdin=stdin, utf8=utf8, cwd=cwd,
+            stdio_encoding=stdio_encoding)
 
 
 class CommandLineTests(ScriptRunner, unittest.TestCase):
@@ -3710,6 +3713,55 @@ class CommandLineTests(ScriptRunner, unittest.TestCase):
                                       stdin='\ufeff' + json.dumps(data))
                 self.assertEqual(res.returncode, 0, res.stderr)
                 self.assertEqual(json.loads(res.stdout), {'a': 2})
+
+    def test_jsondiff_stdin_is_utf8_with_legacy_stdio_encoding(self):
+        path = self.write('doc.json', {'a': 'é'})
+        for bom in ('', '\ufeff'):
+            with self.subTest(bom=bom):
+                res = self.run_script('jsondiff', path, '-',
+                                      stdin=bom + '{"a": "é", "b": "日本"}',
+                                      utf8=False, stdio_encoding='cp1252')
+                self.assertEqual(res.returncode, 1, res.stderr)
+                self.assertEqual(json.loads(res.stdout),
+                                 [{'op': 'add', 'path': '/b', 'value': '日本'}])
+
+    def test_jsonpatch_stdin_is_utf8_with_legacy_stdio_encoding(self):
+        original = {'a': 'é'}
+        operations = [{'op': 'add', 'path': '/b', 'value': '日本'}]
+        doc = self.write('doc.json', original)
+        patch = self.write('patch.json', operations)
+        for args, data in ((('-', patch), original), ((doc,), operations)):
+            with self.subTest(args=args):
+                res = self.run_script('jsonpatch', *args,
+                                      stdin=json.dumps(data, ensure_ascii=False),
+                                      utf8=False, stdio_encoding='cp1252')
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(json.loads(res.stdout), {'a': 'é', 'b': '日本'})
+
+    def test_stdin_that_cannot_be_switched_is_left_alone(self):
+        src = self.write('a.json', {'a': 1})
+        closed = io.TextIOWrapper(io.BytesIO())
+        closed.close()
+        read_from = io.TextIOWrapper(io.BytesIO(b'ab'))
+        read_from.read(1)
+        self.addCleanup(read_from.close)
+        for stdin in (None, closed, read_from):
+            with self.subTest(stdin=stdin):
+                with mock.patch('sys.argv', ['jsondiff', src, src]), \
+                        mock.patch.object(sys, 'stdin', stdin):
+                    jsonpatch_cli.jsondiff_main()
+
+    def test_stdout_keeps_its_encoding(self):
+        # only the input is switched: shells decode what the programs print
+        doc = self.write('doc.json', {'a': 1})
+        patch = self.write('patch.json', [])
+        for script, args in (('jsondiff', (doc, doc)), ('jsonpatch', (doc, patch))):
+            with self.subTest(script=script):
+                res = self.run_python(
+                    'import sys, jsonpatch_cli; jsonpatch_cli.{0}_main(); '
+                    'sys.stderr.write(sys.stdout.encoding)'.format(script),
+                    *args, utf8=False, stdio_encoding='cp1252')
+                self.assertEqual(res.stderr, 'cp1252')
 
     def test_jsonpatch_rejects_invalid_patch_text_before_in_place_write(self):
         remove = '[{"op":"remove","path":"/keep"}]'
