@@ -18,6 +18,7 @@ import os
 import stat
 import subprocess
 import tempfile
+import weakref
 from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from unittest import mock
@@ -1960,6 +1961,113 @@ class ConflictTests(unittest.TestCase):
                 with self.assertRaises(jsonpatch.JsonPatchConflict):
                     jsonpatch.apply_patch(src, patch_obj, in_place=in_place)
                 self.assertEqual(src, {'foo': (1, 2), 'bar': []})
+
+    def test_failed_move_in_place_keeps_value(self):
+        conflict = jsonpatch.JsonPatchConflict
+        not_found = jsonpointer.JsonPointerException
+        full = collections.deque([1], maxlen=1)
+        cases = [
+            # the array is one item shorter once the value is removed
+            ({'l': [1, 2, 3]}, '/l/0', '/l/3', conflict),
+            ({'l': [1, 2, 3]}, '/l/1', '/missing/0', not_found),
+            ({'a': [1]}, '/a', '/missing/a', not_found),
+            ({'o': {'a': 1}, 'l': []}, '/o/a', '/l/1', conflict),
+            ({'d': collections.deque([2, 3]), 'full': full},
+             '/d/0', '/full/0', IndexError),
+        ]
+        for doc, from_, path, exc in cases:
+            for atomic in (False, True):
+                with self.subTest(doc=doc, path=path, atomic=atomic):
+                    res = copy.deepcopy(doc)
+                    patch = [{'op': 'move', 'from': from_, 'path': path}]
+                    with self.assertRaises(exc):
+                        jsonpatch.apply_patch(res, patch, in_place=True,
+                                              atomic=atomic)
+                    self.assertEqual(res, doc)
+
+    def test_failed_move_in_place_keeps_value_once(self):
+        class NotifyingDict(dict):
+            def __setitem__(self, key, value):
+                super().__setitem__(key, value)
+                raise self.error
+
+        class NotifyingList(list):
+            def insert(self, index, value):
+                super().insert(index, value)
+                raise self.error
+
+            def append(self, value):
+                super().append(value)
+                raise self.error
+
+        class NotifyingDeque(collections.deque):
+            def insert(self, index, value):
+                if len(self) == self.maxlen:
+                    self.pop()
+                super().insert(index, value)
+                raise self.error
+
+        def notifying_instance():
+            class Deque(collections.deque):
+                pass
+
+            def insert(index, value):
+                Deque.insert(target, index, value)
+                raise target.error
+
+            target = Deque()
+            target.insert = insert
+            return target
+
+        # the target has the value already, so it must not be put back
+        cases = [
+            (NotifyingDict, '/t/b', {'b': 1}),
+            (NotifyingList, '/t/0', [1]),
+            (NotifyingList, '/t/-', [1]),
+            (lambda: NotifyingDeque([0], 1), '/t/0', collections.deque([1])),
+            (notifying_instance, '/t/0', collections.deque([1])),
+        ]
+        errors = [
+            RuntimeError('callback failed'),
+            IndexError('callback failed'),
+            jsonpatch.JsonPatchConflict('callback failed'),
+            jsonpointer.JsonPointerException('callback failed'),
+        ]
+        for make, path, expected in cases:
+            for error in errors:
+                with self.subTest(path=path, error=type(error).__name__):
+                    target = make()
+                    target.error = error
+                    doc = {'a': 1, 't': target}
+                    patch = [{'op': 'move', 'from': '/a', 'path': path}]
+                    with self.assertRaises(type(error)):
+                        jsonpatch.apply_patch(doc, patch, in_place=True)
+                    self.assertEqual(doc, {'t': expected})
+
+    def test_move_to_proxy(self):
+        # the type of the proxy has no insert method, only the proxy has
+        target = collections.UserList([2])
+        patch = [{'op': 'move', 'from': '/a', 'path': '/l/0'}]
+        jsonpatch.apply_patch({'a': 1, 'l': weakref.proxy(target)}, patch,
+                              in_place=True)
+        self.assertEqual(target, [1, 2])
+
+    def test_failed_move_from_duck_typed_mapping(self):
+        class ItemStore:
+            def __init__(self):
+                self.data = {'a': 1}
+
+            def __getitem__(self, key):
+                return self.data[key]
+
+            def __delitem__(self, key):
+                del self.data[key]
+
+        # it can't take the value back; the error is still that of the move
+        patch = [{'op': 'move', 'from': '/s/a', 'path': '/l/1'}]
+        with self.assertRaises(jsonpatch.JsonPatchConflict):
+            jsonpatch.apply_patch({'s': ItemStore(), 'l': []}, patch,
+                                  in_place=True)
 
     def test_remove_from_duck_typed_mapping(self):
         class IndexedObject:
