@@ -1040,6 +1040,79 @@ class MakePatchTestCase(unittest.TestCase):
         self.assertIsInstance(res['aaa'][1], bool)
         self.assertIsInstance(res['aaa'][2], bool)
 
+    def test_exact_scalar_diff_matches_default_serialization(self):
+        cases = [
+            ("", ""), ("same", "same"), ("a", "b"),
+            ("\ud83d\ude00", "\U0001f600"),
+            (False, False), (True, True), (None, None),
+            (0, 0), (-(2 ** 63), -(2 ** 63)),
+            (2 ** 64 - 1, 2 ** 64 - 1), (2 ** 80, 2 ** 80),
+            (1, 2), (1, True), (0, False), (1, 1.0), (None, "null"),
+            (0.0, -0.0), (float('nan'), -float('nan')),
+            (float('inf'), float('inf')), (float('inf'), -float('inf')),
+        ]
+        for src, dst in cases:
+            for generate_test_ops in (False, True):
+                with self.subTest(src=src, dst=dst,
+                                  generate_test_ops=generate_test_ops):
+                    patch = jsonpatch.make_patch(
+                        {'value': src}, {'value': dst},
+                        generate_test_ops=generate_test_ops)
+                    expected = []
+                    if json.dumps(src) != json.dumps(dst):
+                        if generate_test_ops:
+                            expected.append({'op': 'test', 'path': '/value',
+                                             'value': src})
+                        expected.append({'op': 'replace', 'path': '/value',
+                                         'value': dst})
+                    self.assertEqual(json.dumps(patch.patch),
+                                     json.dumps(expected))
+
+    def test_exact_scalar_diff_respects_custom_dumper(self):
+        for value in ('same', 123, True, None):
+            with self.subTest(value=value):
+                calls = []
+
+                def dumps(val):
+                    calls.append(val)
+                    return json.dumps(val)
+
+                patch = jsonpatch.JsonPatch.from_diff(
+                    {'value': value}, {'value': value}, dumps=dumps)
+                self.assertEqual(patch.patch, [])
+                self.assertEqual(calls, [value, value])
+
+                def rejecting_dumps(val):
+                    raise ValueError('custom serializer rejected the value')
+
+                with self.assertRaisesRegex(ValueError, 'custom serializer'):
+                    jsonpatch.JsonPatch.from_diff(
+                        {'value': value}, {'value': value},
+                        dumps=rejecting_dumps)
+
+    def test_scalar_subclass_equality_does_not_override_encoding(self):
+        class EqualInt(int):
+            def __eq__(self, other):
+                return True
+
+        src = {'value': EqualInt(1)}
+        dst = {'value': EqualInt(2)}
+        self.assertEqual(json.dumps(jsonpatch.make_patch(src, dst).patch),
+                         json.dumps([{'op': 'replace', 'path': '/value',
+                                      'value': 2}]))
+
+    @unittest.skipUnless(hasattr(sys, 'set_int_max_str_digits'),
+                         'Python has no integer conversion limit')
+    def test_unchanged_large_integer_keeps_encoder_error(self):
+        previous = sys.get_int_max_str_digits()
+        try:
+            sys.set_int_max_str_digits(640)
+            value = 10 ** 700
+            with self.assertRaises(ValueError):
+                jsonpatch.make_patch({'value': value}, {'value': value})
+        finally:
+            sys.set_int_max_str_digits(previous)
+
     def test_move_only_values_equal_in_json(self):
         """[1] and [true] are equal in Python, so the diff moved one to where
         the other belongs"""

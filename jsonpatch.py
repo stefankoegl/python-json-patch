@@ -1565,6 +1565,18 @@ class DiffBuilder:
                 self._item_added(path, key, dst[key])
 
     def _compare_values(self, path, key, src, dst):
+        # Unchanged, exact JSON scalars need no encoding with the default
+        # dumper. Bound integers to avoid bypassing the encoder's digit limit.
+        # Other comparisons (including floats, unequal strings and custom
+        # dumpers) still use the existing serialization path below.
+        if self._canonical_dumps is not None:
+            value_type = type(src)
+            if (value_type is type(dst) and
+                    (value_type is str or value_type is bool or src is None or
+                     (value_type is int and src.bit_length() <= 64)) and
+                    src == dst):
+                return
+
         if isinstance(src, MutableMapping) and \
                 isinstance(dst, MutableMapping):
             self._compare_dicts(_path_join(path, key), src, dst)
