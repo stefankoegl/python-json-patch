@@ -330,8 +330,8 @@ class _AddTracker(_NullJournal):
         super().setitem(container, key, value)
 
     def insert(self, container, index, value):
-        # deque.insert only fails on a full bounded deque, before any change
-        self.reached = type(container).insert is not collections.deque.insert
+        # a plain deque only refuses it when it is full, before any change
+        self.reached = type(container) is not collections.deque
         super().insert(container, index, value)
 
     def append(self, container, value):

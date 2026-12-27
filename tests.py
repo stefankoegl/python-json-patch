@@ -18,6 +18,7 @@ import os
 import stat
 import subprocess
 import tempfile
+import weakref
 from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from unittest import mock
@@ -2006,12 +2007,25 @@ class ConflictTests(unittest.TestCase):
                 super().insert(index, value)
                 raise self.error
 
+        def notifying_instance():
+            class Deque(collections.deque):
+                pass
+
+            def insert(index, value):
+                Deque.insert(target, index, value)
+                raise target.error
+
+            target = Deque()
+            target.insert = insert
+            return target
+
         # the target has the value already, so it must not be put back
         cases = [
             (NotifyingDict, '/t/b', {'b': 1}),
             (NotifyingList, '/t/0', [1]),
             (NotifyingList, '/t/-', [1]),
             (lambda: NotifyingDeque([0], 1), '/t/0', collections.deque([1])),
+            (notifying_instance, '/t/0', collections.deque([1])),
         ]
         errors = [
             RuntimeError('callback failed'),
@@ -2029,6 +2043,14 @@ class ConflictTests(unittest.TestCase):
                     with self.assertRaises(type(error)):
                         jsonpatch.apply_patch(doc, patch, in_place=True)
                     self.assertEqual(doc, {'t': expected})
+
+    def test_move_to_proxy(self):
+        # the type of the proxy has no insert method, only the proxy has
+        target = collections.UserList([2])
+        patch = [{'op': 'move', 'from': '/a', 'path': '/l/0'}]
+        jsonpatch.apply_patch({'a': 1, 'l': weakref.proxy(target)}, patch,
+                              in_place=True)
+        self.assertEqual(target, [1, 2])
 
     def test_failed_move_from_duck_typed_mapping(self):
         class ItemStore:
