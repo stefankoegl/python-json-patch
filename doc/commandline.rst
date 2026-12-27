@@ -5,7 +5,8 @@ The JSON patch package contains the commandline utilities ``jsondiff`` and
 ``jsonpatch``.
 
 Both utilities read JSON files as UTF-8. When ``jsonpatch`` modifies a file
-in-place, it also writes UTF-8.
+in-place, it also writes UTF-8. Piped and redirected standard input is also
+read as UTF-8.
 
 If a file cannot be read or written, is not valid JSON, or if the patch
 cannot be applied, both print a one-line error message to standard error and

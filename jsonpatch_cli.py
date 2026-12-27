@@ -48,6 +48,13 @@ def _load(stream, loads=json.loads):
 def _run(parser, program):
     """ Runs a command line program. Errors in its input, and in reading
     and writing files, are reported in one line, with exit status 2 """
+    # Redirected input is UTF-8 like files; a terminal has its own encoding
+    try:
+        if not sys.stdin.isatty():
+            sys.stdin.reconfigure(encoding='utf-8')
+    except (AttributeError, ValueError):
+        # replaced, closed or read from already: left as it is
+        pass
     try:
         program()
     except KeyboardInterrupt:
