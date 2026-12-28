@@ -3468,6 +3468,20 @@ class CommandLineTests(ScriptRunner, unittest.TestCase):
         for part in parts:
             self.assertIn(part, res.stderr)
 
+    def test_excessive_nesting_names_the_input(self):
+        doc = self.write('doc.json', {})
+        patch = self.write('patch.json', [])
+        deep = os.path.join(self.dir, 'deep.json')
+        with open(deep, 'w', encoding='utf-8') as f:
+            depth = 10000
+            f.write('[' * depth + ']' * depth)
+        for program, first, second in (('jsondiff', doc, deep),
+                                       ('jsonpatch', deep, patch),
+                                       ('jsonpatch', doc, deep)):
+            with self.subTest(program=program, first=first):
+                res = self.run_script(program, first, second)
+                self.assert_error(res, program, 'deep.json', 'nesting')
+
     def test_jsondiff_reports_invalid_json(self):
         src = self.write('a.json', {'a': 1})
         dst = os.path.join(self.dir, 'b.json')
