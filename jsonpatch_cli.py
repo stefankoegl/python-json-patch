@@ -39,6 +39,9 @@ def _load(stream, loads=json.loads):
     try:
         # Strip the optional UTF-8 BOM from named files and stdin alike.
         return loads(stream.read().removeprefix('\ufeff'))
+    except RecursionError as ex:
+        name = getattr(stream, 'name', '<input>')
+        raise ValueError('{0}: JSON nesting is too deep'.format(name)) from ex
     except ValueError as ex:
         # invalid JSON or, as a UnicodeDecodeError, invalid UTF-8
         name = getattr(stream, 'name', '<input>')
