@@ -127,7 +127,15 @@ def patch_files():
     result = patch.apply(doc)
 
     if args.in_place:
-        dirname = os.path.abspath(os.path.dirname(args.ORIGINAL.name))
+        # Replacing a symbolic link would leave the file it points to as it
+        # was, so work on that file instead
+        original = os.path.realpath(args.ORIGINAL.name)
+        dirname = os.path.dirname(original)
+        linkdir, linkname = os.path.split(args.ORIGINAL.name)
+        if args.backup and original + '.orig' == os.path.join(
+                os.path.realpath(linkdir), linkname):
+            raise ValueError('--backup would replace ORIGINAL, which is a '
+                             'symbolic link to {0}'.format(original))
 
         fd = None
         try:
@@ -159,13 +167,13 @@ def patch_files():
 
             if args.backup:
                 # like in atomic mode, an older backup is replaced
-                os.replace(args.ORIGINAL.name, args.ORIGINAL.name + '.orig')
+                os.replace(original, original + '.orig')
                 # A same-inode replace may leave the original name in place.
                 try:
-                    os.unlink(args.ORIGINAL.name)
+                    os.unlink(original)
                 except FileNotFoundError:
                     pass
-            fp = open(args.ORIGINAL.name, 'w', encoding='utf-8')
+            fp = open(original, 'w', encoding='utf-8')
             atomic = False
 
     else:
@@ -205,9 +213,9 @@ def patch_files():
                 # on the temporary file, and moving it into place.
 
                 if args.backup:
-                    _link_backup(args.ORIGINAL.name, pathname)
-                os.chmod(pathname, os.stat(args.ORIGINAL.name).st_mode)
-                os.replace(pathname, args.ORIGINAL.name)
+                    _link_backup(original, pathname)
+                os.chmod(pathname, os.stat(original).st_mode)
+                os.replace(pathname, original)
 
             except OSError:
                 # Preserve the original if backup, permissions, or replacement
