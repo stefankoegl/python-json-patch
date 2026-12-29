@@ -4067,6 +4067,25 @@ class CommandLineTests(ScriptRunner, unittest.TestCase):
         self.assertEqual(self.read(doc), {'a': 2})
         self.assertEqual(self.read(doc + '.orig'), {'a': 1})
 
+    def test_jsonpatch_in_place_backup_would_replace_symbolic_link(self):
+        doc = self.write('doc.json', {'a': 1})
+        link = doc + '.orig'
+        try:
+            os.symlink('doc.json', link)
+        except OSError as ex:
+            self.skipTest('cannot create symbolic links: {0}'.format(ex))
+        patch = self.write('patch.json', [{'op': 'replace', 'path': '/a', 'value': 2}])
+        res = self.run_script('jsonpatch', '-i', '-b', link, patch)
+
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn('--backup would replace ORIGINAL', res.stderr)
+        self.assertTrue(os.path.islink(link))
+        self.assertEqual(self.read(doc), {'a': 1})
+
+        res = self.run_script('jsonpatch', '-i', link, patch)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.read(link), {'a': 2})
+
     def test_jsonpatch_in_place_failing_patch(self):
         # the patch is applied before the file is replaced, so it is kept
         doc = self.write('doc.json', {'a': 1})

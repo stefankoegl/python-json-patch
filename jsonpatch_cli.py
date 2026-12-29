@@ -131,6 +131,11 @@ def patch_files():
         # was, so work on that file instead
         original = os.path.realpath(args.ORIGINAL.name)
         dirname = os.path.dirname(original)
+        linkdir, linkname = os.path.split(args.ORIGINAL.name)
+        if args.backup and original + '.orig' == os.path.join(
+                os.path.realpath(linkdir), linkname):
+            raise ValueError('--backup would replace ORIGINAL, which is a '
+                             'symbolic link to {0}'.format(original))
 
         fd = None
         try:
