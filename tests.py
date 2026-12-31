@@ -1891,6 +1891,25 @@ class InvalidInputTests(unittest.TestCase):
         for operation in [0, None, True, [], ["op", "add"]]:
             self.assertRaises(jsonpatch.InvalidJsonPatch, jsonpatch.apply_patch, src, [operation])
 
+    def test_missing_operation_members_in_defaultdict(self):
+        # Reading a missing member would create it and make the operation valid.
+        for op in ('add', 'replace', 'test', 'append', 'copy', 'move'):
+            with self.subTest(op=op):
+                operation = collections.defaultdict(lambda: '/src', op=op, path='/dst')
+                patch = jsonpatch.JsonPatchWithAppend([operation])
+                doc = {'src': 'original', 'dst': '/src'}
+                with self.assertRaises(jsonpatch.InvalidJsonPatch) as cm:
+                    patch.apply(doc, in_place=True)
+                self.assertEqual(cm.exception.op.operation, operation)
+                self.assertEqual(operation, {'op': op, 'path': '/dst'})
+                self.assertEqual(doc, {'src': 'original', 'dst': '/src'})
+
+    def test_missing_value_in_counter(self):
+        # A Counter returns zero on lookup without adding the missing key.
+        operation = collections.Counter(op='replace', path='/x')
+        with self.assertRaises(jsonpatch.InvalidJsonPatch):
+            jsonpatch.apply_patch({'x': 3}, [operation])
+
     def test_invalid_from(self):
         # "from" has to be a JSON pointer, like "path", #215
         src = {"foo": "bar"}
