@@ -479,14 +479,17 @@ class PatchOperation:
         # Setters update operation members, even when the input is read-only.
         self.operation = operation if isinstance(operation, dict) else dict(operation)
 
+    def _required_member(self, name):
+        # Missing keys can return a default instead of raising KeyError.
+        if name not in self.operation:
+            raise InvalidJsonPatch(
+                "The operation does not contain a '{0}' member".format(name), op=self)
+        return self.operation[name]
+
     def _from_pointer(self):
         """Builds the pointer of the 'from' member like __init__ builds the
         one of 'path'."""
-        try:
-            from_ptr = self.operation['from']
-        except KeyError:
-            raise InvalidJsonPatch(
-                "The operation does not contain a 'from' member", op=self)
+        from_ptr = self._required_member('from')
 
         if isinstance(from_ptr, self.pointer_cls):
             return from_ptr
@@ -598,11 +601,7 @@ class AddOperation(PatchOperation):
     """Adds an object property or an array element."""
 
     def _apply(self, obj, journal):
-        try:
-            value = self.operation["value"]
-        except KeyError:
-            raise InvalidJsonPatch(
-                "The operation does not contain a 'value' member", op=self)
+        value = self._required_member('value')
 
         # Insert a copy so the document does not share mutable values with
         # the patch; otherwise later operations would modify the patch itself.
@@ -640,11 +639,7 @@ class ReplaceOperation(PatchOperation):
     """Replaces an object property or an array element by a new value."""
 
     def _apply(self, obj, journal):
-        try:
-            value = self.operation["value"]
-        except KeyError:
-            raise InvalidJsonPatch(
-                "The operation does not contain a 'value' member", op=self)
+        value = self._required_member('value')
 
         # copied for the same reason as in AddOperation._apply
         value = copy.deepcopy(value)
@@ -767,11 +762,7 @@ class TestOperation(PatchOperation):
         except JsonPointerException as ex:
             raise JsonPatchTestFailed(str(ex), op=self)
 
-        try:
-            value = self.operation['value']
-        except KeyError:
-            raise InvalidJsonPatch(
-                "The operation does not contain a 'value' member", op=self)
+        value = self._required_member('value')
 
         if not _json_equal(val, value):
             msg = '{0} ({1}) is not equal to tested value {2} ({3})'
@@ -812,10 +803,7 @@ class AppendOperation(PatchOperation):
     """Appends a string suffix to an existing string (not part of RFC 6902)."""
 
     def _apply(self, obj, journal):
-        try:
-            value = self.operation['value']
-        except KeyError:
-            raise InvalidJsonPatch("The operation does not contain a 'value' member", op=self)
+        value = self._required_member('value')
         if not isinstance(value, str):
             raise JsonPatchConflict("Cannot append a non-string value", op=self)
 
