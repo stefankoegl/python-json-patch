@@ -619,14 +619,20 @@ class AddOperation(PatchOperation):
             return value  # we're replacing the root, whatever its type
 
         if isinstance(subobj, MutableSequence):
-            if part == '-':
+            if part == '-' or part == len(subobj):
+                # Adding at the end index is the same as appending, so a
+                # full bounded deque drops its first item either way.
                 journal.append(subobj, value)
 
             elif part > len(subobj) or part < 0:
                 raise JsonPatchConflict("can't insert outside of list", op=self)
 
             else:
-                journal.insert(subobj, part, value)
+                try:
+                    journal.insert(subobj, part, value)
+                except (IndexError, TypeError) as ex:
+                    # e.g. inserting into a full bounded deque
+                    raise JsonPatchConflict(str(ex), op=self)
 
         elif isinstance(subobj, MutableMapping):
             journal.setitem(subobj, part, value)

@@ -3039,6 +3039,25 @@ class AtomicApplyTests(unittest.TestCase):
                 self.assertEqual(deque, collections.deque(items))
                 self.assertEqual(deque.maxlen, maxlen)
 
+    def test_bounded_deque_explicit_index(self):
+        # Adding at the end index appends (dropping the first item of a
+        # full bounded deque, as '/-' does); inserting before the end of
+        # a full bounded deque is a conflict, not a bare IndexError.
+        doc = {'d': collections.deque([1, 2], maxlen=2)}
+        res = jsonpatch.apply_patch(
+            doc, [{'op': 'add', 'path': '/d/2', 'value': 3}],
+            in_place=True, atomic=True)
+        self.assertEqual(list(res['d']), [2, 3])
+
+        for atomic in (False, True):
+            with self.subTest(atomic=atomic):
+                doc = {'d': collections.deque([1, 2], maxlen=2)}
+                with self.assertRaises(jsonpatch.JsonPatchConflict):
+                    jsonpatch.apply_patch(
+                        doc, [{'op': 'add', 'path': '/d/1', 'value': 3}],
+                        in_place=True, atomic=atomic)
+                self.assertEqual(list(doc['d']), [1, 2])
+
     def test_mapping_order(self):
         # the order of dicts is restored, including dict subclasses
         for cls in (dict, collections.OrderedDict,
